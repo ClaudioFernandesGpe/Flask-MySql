@@ -1,15 +1,113 @@
-from flask import Flask, render_template
+from flask import Flask, render_template, request, jsonify
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import Column, Integer, String
+from dotenv import load_dotenv
+import os
 
+load_dotenv()
 
 app = Flask(__name__)
+
+DB_USERNAME = os.getenv("DB_USERNAME")
+DB_PASSWORD = os.getenv("DB_PASSWORD")
+DB_HOST = os.getenv("DB_HOST")
+DB_PORT = os.getenv("DB_PORT")
+DB_NAME = os.getenv("DB_NAME")
+
+DATABASE_URL = (
+    f"mysql+pymysql://"
+    f"{DB_USERNAME}:{DB_PASSWORD}"
+    f"@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+)
+
+app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
+db = SQLAlchemy(app)
+
+class User(db.Model):
+    __tablename__ = "users"
+    
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(100), nullable=False)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    
+    orders = db.relationship(
+        "Order",
+        backref = "user",
+        lazy = True
+    )
+    
+
+class Order(db.Model):
+    __tablename__ = "orders"
+    
+    id = db.Column(db.Integer, primary_key=True)
+    product = db.Column(db.String(100), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    price = db.Column(db.Numeric(10, 2), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
 
 @app.route('/')
 def home():
     return render_template("index.html")
 
-
-
-
+@app.route('/users', methods=["POST"])
+def create_user():
+    data = request.get_json()
+    username = data.get("username")
+    email = data.get("email")
+    
+    user = User(
+        username = username,
+        email = email
+    )
+    db.session.add(user)
+    db.session.commit()
+    
+    return jsonify({
+        "mensagem": "Usuário adicionado com sucesso!",
+        "id_usuario": user.id
+    }), 201
+    
+@app.route('/orders', methods=["POST"])
+def create_order():
+    data = request.get_json()
+    product = data.get("product")
+    quantity = data.get("quantity")
+    price = data.get("price")
+    user_id = data.get("user_id")
+    
+    order = Order(
+        product = product,
+        quantity = quantity,
+        price = price,
+        user_id = user_id
+    )
+    db.session.add(order)
+    db.session.commit()
+    
+    return jsonify({
+        "mensagem": "Pedido adicionado com sucesso!",
+        "id_pedido": order.id
+    }), 201
+    
+@app.route('/users/<int:user_id>/orders', methods=["GET"])
+def get_users_orders(user_id):
+    user = db.get_or_404(User, user_id)
+    orders = user.orders
+    orders_data = []
+    for order in orders:
+        orders_data.append({
+            "id": order.id,
+            "product": order.product,
+            "price": str(order.price)
+        })
+        
+    return jsonify({
+        "usuário": user.username,
+        "pedidos": orders_data
+    }), 200
 
 if __name__ == "__main__":
+    with app.app_context():
+        db.create_all()
     app.run(host= '127.0.0.1', port= 5000, debug= True)
